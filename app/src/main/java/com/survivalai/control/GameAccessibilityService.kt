@@ -103,16 +103,22 @@ class GameAccessibilityService : AccessibilityService() {
             "إحداثيات اللاعب المدخلة: X=${prefs.getString("x", "?")}, Y=${prefs.getString("y", "?")}, Z=${prefs.getString("z", "?")}."
         val memoryPrefs = getSharedPreferences("survival_agent", MODE_PRIVATE)
         val memory = memoryPrefs.getString("recent_memory", "لا توجد أفعال سابقة.") ?: "لا توجد أفعال سابقة."
+        val previousStage = memoryPrefs.getString("stage", "SURVIVAL") ?: "SURVIVAL"
+        val previousObjective = memoryPrefs.getString("objective", "استكشف بأمان واجمع الموارد الأساسية") ?: "استكشف بأمان واجمع الموارد الأساسية"
+        val planningContext = context + " المرحلة الحالية: " + previousStage + ". الهدف السابق: " + previousObjective
 
         decisionJob = agentScope.launch {
             setAgentStatus("يفحص المشهد ويختار الحركة التالية…")
-            val decision = GroqClient.decideAction(apiKey, frame, context, memory).getOrElse {
+            val decision = GroqClient.decideAction(apiKey, frame, planningContext, memory).getOrElse {
                 setAgentStatus("تعذر اتخاذ قرار: ${it.message ?: "خطأ اتصال"}")
                 return@launch
             }
             val action = decision.optString("action", "WAIT").uppercase()
             val duration = decision.optLong("duration_ms", 400L).coerceIn(180L, 850L)
             val reason = decision.optString("reason", "لا يوجد تفسير")
+            val stage = decision.optString("stage", previousStage).take(80)
+            val objective = decision.optString("objective", previousObjective).take(180)
+            val observation = decision.optString("observation", "").take(180)
             val confidence = decision.optDouble("confidence", 0.0).coerceIn(0.0, 1.0)
             val allowed = setOf(
                 "WAIT", "MOVE_FORWARD", "MOVE_BACKWARD", "MOVE_LEFT", "MOVE_RIGHT",
@@ -131,8 +137,13 @@ class GameAccessibilityService : AccessibilityService() {
             if (action != "WAIT") performGameAction(action, duration)
             val line = "$action (${duration}ms): $reason [${"%.2f".format(confidence)}]"
             val updated = (listOf(line) + memory.lines().filter { it.isNotBlank() }).take(6).joinToString("\n")
-            memoryPrefs.edit().putString("recent_memory", updated).apply()
-            setAgentStatus("آخر قرار: $action • $reason")
+            memoryPrefs.edit()
+                .putString("recent_memory", updated)
+                .putString("stage", stage)
+                .putString("objective", objective)
+                .putString("observation", observation)
+                .apply()
+            setAgentStatus("المرحلة: $stage • الهدف: $objective • القرار: $action")
         }
     }
 
