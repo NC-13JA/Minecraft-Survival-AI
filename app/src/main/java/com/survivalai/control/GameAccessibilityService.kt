@@ -124,6 +124,10 @@ class GameAccessibilityService : AccessibilityService() {
                 return@launch
             }
             if (!autonomousEnabled) return@launch
+            if (confidence < 0.35) {
+                setAgentStatus("الثقة منخفضة؛ يتوقف اللاعب لحين وضوح المشهد.")
+                return@launch
+            }
             if (action != "WAIT") performGameAction(action, duration)
             val line = "$action (${duration}ms): $reason [${"%.2f".format(confidence)}]"
             val updated = (listOf(line) + memory.lines().filter { it.isNotBlank() }).take(6).joinToString("\n")
