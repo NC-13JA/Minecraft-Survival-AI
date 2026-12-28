@@ -36,3 +36,25 @@
 ## Groq
 واجهة Chat Completions: `https://api.groq.com/openai/v1/chat/completions`.
 راجع [توثيق Groq](https://console.groq.com/docs/api-reference).
+
+
+## Survival AI Player 0.5.0-alpha — experimental autonomous control
+
+This branch adds an experimental visual control loop for Minecraft Bedrock:
+- Screen capture target: 10 FPS; frames are downscaled to at most 854x480 landscape / 480x854 portrait.
+- Vision inference: one decision about every 2.2 seconds, subject to network/model latency and Groq API limits. Capture FPS is not AI decision FPS.
+- The Qwen 3.8 27B vision model returns one constrained JSON action per decision.
+- AccessibilityService validates the action and sends a touch gesture. The default touch coordinates assume Minecraft's standard landscape touch layout and may require calibration.
+- Recent decisions and agent status are stored locally.
+
+### Start the experimental agent
+1. Install the APK built from this branch (applicationId remains `com.survivalai`; versionCode is now 5).
+2. Open the app and save your own Groq API key in the app's encrypted Android Keystore-backed settings.
+3. Grant the app overlay permission if you use the floating panel.
+4. Enable **Survival AI Game Control** in Android Accessibility settings.
+5. Open Minecraft Bedrock in landscape mode and load a disposable test world.
+6. Start screen capture and approve Android's screen-sharing prompt.
+7. In the floating panel, start the autonomous player. Use the stop button immediately if controls behave unexpectedly.
+
+### Important status
+This is an experimental single-action visual agent, not a completed Ender Dragon speedrunner. It can inspect frames, choose among a small allow-list of movement/look/jump/attack/use actions, execute them, and retain a short local action history. It does not yet reliably manage inventory menus, crafting recipes, navigation, Nether/End progression, stronghold finding, or the Ender Dragon fight. The touch map is a default and must be calibrated against the user's in-game control layout. Never test first in a valuable survival world.
