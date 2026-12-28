@@ -17,43 +17,68 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
+/**
+ * User-consented continuous screen capture.
+ * Frames are downscaled to a maximum 854x480 (landscape) / 480x854 (portrait)
+ * and throttled to a target of 10 frames per second.
+ */
 class ScreenCaptureService : Service() {
     companion object {
         const val EXTRA_RESULT_CODE = "capture_result_code"
         const val EXTRA_RESULT_DATA = "capture_result_data"
+        const val ACTION_STOP = "com.survivalai.capture.STOP"
+        const val ACTION_FRAME_UPDATED = "com.survivalai.capture.FRAME_UPDATED"
+        const val EXTRA_FRAME_PATH = "frame_path"
         private const val CHANNEL_ID = "survival_ai_capture"
         private const val NOTIFICATION_ID = 42
+        private const val FRAME_INTERVAL_MS = 100L
+        private const val MAX_LONG_EDGE = 854
+        private const val MAX_SHORT_EDGE = 480
     }
 
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
     private var worker: HandlerThread? = null
+    private val stopping = AtomicBoolean(false)
+    private val lastFrameAt = AtomicLong(0L)
+    private val frameCount = AtomicLong(0L)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notification = buildNotification("بانتظار التقاط صورة الشاشة")
+        if (intent?.action == ACTION_STOP) {
+            stopCapture()
+            return START_NOT_STICKY
+        }
+        val notification = buildNotification("التقاط الشاشة نشط • 10 FPS • 480p")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+        if (projection != null) return START_NOT_STICKY
 
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         @Suppress("DEPRECATION")
-        val data = if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
-                   else intent?.getParcelableExtra(EXTRA_RESULT_DATA) as? Intent
+        val data = if (Build.VERSION.SDK_INT >= 33) {
+            intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+        } else {
+            intent?.getParcelableExtra(EXTRA_RESULT_DATA) as? Intent
+        }
         if (resultCode != android.app.Activity.RESULT_OK || data == null) {
-            stopSelf()
+            updateNotification("لم يصل إذن مشاركة الشاشة")
+            stopCapture()
             return START_NOT_STICKY
         }
-
         runCatching { beginCapture(resultCode, data) }.onFailure {
-            updateNotification("فشل التقاط الشاشة: ${it.message ?: "خطأ"}")
+            updateNotification("فشل بدء التقاط الشاشة: ${it.message ?: "خطأ"}")
             stopCapture()
         }
         return START_NOT_STICKY
@@ -69,14 +94,22 @@ class ScreenCaptureService : Service() {
         val height = metrics.heightPixels
         val density = metrics.densityDpi
 
-        worker = HandlerThread("SurvivalAIScreenCapture").also { it.start() }
+        worker = HandlerThread("SurvivalAI-ScreenCapture").also { it.start() }
         val handler = Handler(worker!!.looper)
-        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
         projection?.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() { stopCapture() }
         }, handler)
+
         imageReader?.setOnImageAvailableListener({ reader ->
+            // Always drain the reader, even when this frame is skipped by the 10 FPS throttle.
             val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastFrameAt.get() < FRAME_INTERVAL_MS) {
+                image.close()
+                return@setOnImageAvailableListener
+            }
+            lastFrameAt.set(now)
             try {
                 val plane = image.planes[0]
                 val pixelStride = plane.pixelStride
@@ -84,49 +117,76 @@ class ScreenCaptureService : Service() {
                 val rowPadding = rowStride - pixelStride * width
                 val paddedBitmap = Bitmap.createBitmap(width + rowPadding / pixelStride, height, Bitmap.Config.ARGB_8888)
                 paddedBitmap.copyPixelsFromBuffer(plane.buffer)
-                val bitmap = Bitmap.createBitmap(paddedBitmap, 0, 0, width, height)
+                val fullBitmap = Bitmap.createBitmap(paddedBitmap, 0, 0, width, height)
                 paddedBitmap.recycle()
-                val output = File(cacheDir, "minecraft_screen_latest.jpg")
-                FileOutputStream(output).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-                bitmap.recycle()
-                updateNotification("تم التقاط الشاشة؛ جارٍ إرسالها للمساعد")
-                val analyze = packageManager.getLaunchIntentForPackage(packageName)
-                if (analyze != null) {
-                    analyze.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                    analyze.putExtra("com.survivalai.EXTRA_ANALYZE_SCREEN", output.absolutePath)
-                    runCatching { startActivity(analyze) }
+
+                val scale = minOf(
+                    MAX_LONG_EDGE.toFloat() / maxOf(width, height),
+                    MAX_SHORT_EDGE.toFloat() / minOf(width, height),
+                    1f
+                )
+                val outWidth = (width * scale).toInt().coerceAtLeast(1)
+                val outHeight = (height * scale).toInt().coerceAtLeast(1)
+                val smallBitmap = if (outWidth != width || outHeight != height) {
+                    Bitmap.createScaledBitmap(fullBitmap, outWidth, outHeight, true)
+                } else fullBitmap
+                if (smallBitmap !== fullBitmap) fullBitmap.recycle()
+
+                val latest = File(cacheDir, "survival_ai_latest_480p.jpg")
+                val temp = File(cacheDir, "survival_ai_latest_480p.tmp")
+                FileOutputStream(temp).use { output ->
+                    smallBitmap.compress(Bitmap.CompressFormat.JPEG, 72, output)
+                    output.fd.sync()
                 }
+                smallBitmap.recycle()
+                if (!temp.renameTo(latest)) {
+                    temp.copyTo(latest, overwrite = true)
+                    temp.delete()
+                }
+
+                val count = frameCount.incrementAndGet()
+                getSharedPreferences("capture_stats", MODE_PRIVATE).edit()
+                    .putLong("frame_count", count)
+                    .putLong("last_frame_elapsed_ms", now)
+                    .putString("latest_frame_path", latest.absolutePath)
+                    .apply()
+                sendBroadcast(Intent(ACTION_FRAME_UPDATED).setPackage(packageName).apply {
+                    putExtra(EXTRA_FRAME_PATH, latest.absolutePath)
+                    putExtra("frame_count", count)
+                })
+                if (count % 10L == 0L) updateNotification("الرؤية نشطة • ${count} إطار • 10 FPS مستهدف")
             } catch (error: Exception) {
-                updateNotification("تعذر حفظ لقطة الشاشة: ${error.message ?: "خطأ"}")
+                updateNotification("خطأ في معالجة إطار الشاشة: ${error.message ?: "خطأ"}")
             } finally {
                 image.close()
-                stopCapture()
             }
         }, handler)
 
-        handler.postDelayed({
-            if (imageReader != null) {
-                virtualDisplay = projection?.createVirtualDisplay(
-                    "SurvivalAI-Screen", width, height, density,
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                    imageReader?.surface, null, handler
-                )
-            }
-        }, 900)
-        handler.postDelayed({ if (imageReader != null) {
-            updateNotification("لم تصل صورة الشاشة؛ أوقف الالتقاط.")
-            stopCapture()
-        } }, 7000)
+        virtualDisplay = projection?.createVirtualDisplay(
+            "SurvivalAI-Screen", width, height, density,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            imageReader?.surface, null, handler
+        ) ?: error("تعذر إنشاء VirtualDisplay")
     }
 
     private fun buildNotification(message: String): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "SurvivalAI Screen Capture", NotificationManager.IMPORTANCE_LOW))
-            return Notification.Builder(this, CHANNEL_ID).setContentTitle("SurvivalAI").setContentText(message).setSmallIcon(android.R.drawable.ic_menu_camera).build()
+            return Notification.Builder(this, CHANNEL_ID)
+                .setContentTitle("SurvivalAI • Game Vision")
+                .setContentText(message)
+                .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setOngoing(true)
+                .build()
         }
         @Suppress("DEPRECATION")
-        return Notification.Builder(this).setContentTitle("SurvivalAI").setContentText(message).setSmallIcon(android.R.drawable.ic_menu_camera).build()
+        return Notification.Builder(this)
+            .setContentTitle("SurvivalAI • Game Vision")
+            .setContentText(message)
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setOngoing(true)
+            .build()
     }
 
     private fun updateNotification(message: String) {
@@ -134,8 +194,10 @@ class ScreenCaptureService : Service() {
     }
 
     private fun stopCapture() {
+        if (!stopping.compareAndSet(false, true)) return
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
+        runCatching { imageReader?.setOnImageAvailableListener(null, null) }
         runCatching { imageReader?.close() }
         imageReader = null
         runCatching { projection?.stop() }
@@ -147,10 +209,13 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onDestroy() {
-        runCatching { virtualDisplay?.release() }
-        runCatching { imageReader?.close() }
-        runCatching { projection?.stop() }
-        worker?.quitSafely()
+        if (!stopping.get()) {
+            stopping.set(true)
+            runCatching { virtualDisplay?.release() }
+            runCatching { imageReader?.close() }
+            runCatching { projection?.stop() }
+            worker?.quitSafely()
+        }
         super.onDestroy()
     }
 
