@@ -64,6 +64,7 @@ object GroqClient {
                     .put(JSONObject().put("role", "user").put("content", content)))
                 .put("temperature", 0.2)
                 .put("max_completion_tokens", 220)
+                .put("response_format", JSONObject().put("type", "json_object"))
             val raw = execute(apiKey, payload).trim()
             val start = raw.indexOf('{')
             val end = raw.lastIndexOf('}')
