@@ -50,6 +50,7 @@ This branch adds an experimental visual control loop for Minecraft Bedrock:
 ### Start the experimental agent
 1. Install the APK built from this branch (applicationId remains `com.survivalai`; versionCode is now 5).
 2. Open the app and save your own Groq API key in the app's encrypted Android Keystore-backed settings.
+   - For an in-place update over an earlier GitHub Actions APK, configure the repository Actions secret `ANDROID_DEBUG_KEYSTORE_BASE64` with the same debug keystore used by that installed APK. Without the matching signing key, Android may reject the update.
 3. Grant the app overlay permission if you use the floating panel.
 4. Enable **Survival AI Game Control** in Android Accessibility settings.
 5. Open Minecraft Bedrock in landscape mode and load a disposable test world.
