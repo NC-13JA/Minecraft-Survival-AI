@@ -26,7 +26,7 @@ class GameAccessibilityService:AccessibilityService() {
   override fun onReceive(c:Context?,i:Intent?){ when(i?.action){
    GameControl.ACTION_GESTURE->gesture(i.getStringExtra(GameControl.EXTRA_KIND)?:return,i.getFloatExtra(GameControl.EXTRA_X1,.5f),i.getFloatExtra(GameControl.EXTRA_Y1,.5f),i.getFloatExtra(GameControl.EXTRA_X2,.5f),i.getFloatExtra(GameControl.EXTRA_Y2,.5f),i.getLongExtra(GameControl.EXTRA_DURATION,300L))
    GameControl.ACTION_AGENT_CONTROL->{ autonomousEnabled=i.getBooleanExtra(GameControl.EXTRA_ENABLED,false); if(autonomousEnabled){lastDecisionAt=0L;status("الوكيل نشط؛ ينتظر صورة اللعبة.")}else{decisionJob?.cancel();status("أُوقف اللاعب المستقل.")} }
-   com.survivalai.capture.ScreenCaptureService.ACTION_FRAME_UPDATED->{if(autonomousEnabled)i.getStringExtra(com.survivalai.capture.ScreenCaptureService.EXTRA_FRAME_PATH)?.let{think(File(it)}}}
+   com.survivalai.capture.ScreenCaptureService.ACTION_FRAME_UPDATED->{if(autonomousEnabled)i.getStringExtra(com.survivalai.capture.ScreenCaptureService.EXTRA_FRAME_PATH)?.let { think(File(it)) } }
   }}
  }
  override fun onServiceConnected(){
