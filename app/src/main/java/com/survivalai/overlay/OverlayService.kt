@@ -99,7 +99,25 @@ class OverlayService : Service() {
         actions.addView(section("أدوات الشاشة"))
         actions.addView(makeButton("📷 بدء الرؤية المستمرة • 10 FPS / 480p",0xFF236996.toInt()){requestCapture()})
         actions.addView(makeButton("إيقاف الرؤية المستمرة",0xFF66504A.toInt()){
-            runCatching { startService(Intent(this, com.survivalai.capture.ScreenCaptureService::class.java).setAction(com.survivalai.capture.ScreenCaptureService.ACTION_STOP)) }
+            runCatching { stopService(Intent(this, com.survivalai.capture.ScreenCaptureService::class.java)) }
+        })
+        actions.addView(section("اللعب المستقل"))
+        actions.addView(makeButton("▶ تشغيل اللاعب المستقل",0xFF16864F.toInt()){
+            com.survivalai.control.GameControl.setAutonomous(this, true)
+            toast("تم تفعيل اللاعب؛ يجب تشغيل الرؤية وتفعيل خدمة التحكم.")
+        })
+        actions.addView(makeButton("■ إيقاف اللاعب المستقل",0xFF9B4038.toInt()){
+            com.survivalai.control.GameControl.setAutonomous(this, false)
+            toast("تم إيقاف اللاعب المستقل.")
+        })
+        actions.addView(makeButton("حالة اللاعب والذاكرة",0xFF355C79.toInt()){
+            val p = getSharedPreferences("survival_agent", MODE_PRIVATE)
+            val status = p.getString("status", "لم يبدأ اللاعب بعد") ?: "لم يبدأ اللاعب بعد"
+            val memory = p.getString("recent_memory", "لا توجد قرارات محفوظة") ?: "لا توجد قرارات محفوظة"
+            android.app.AlertDialog.Builder(this)
+                .setTitle("حالة Survival AI")
+                .setMessage(status + "\\n\\nآخر القرارات:\\n" + memory)
+                .setPositiveButton("حسناً", null).show()
         })
         actions.addView(makeButton("إعداد خدمة التحكم باللعبة",0xFF356C58.toInt()){
             runCatching { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
