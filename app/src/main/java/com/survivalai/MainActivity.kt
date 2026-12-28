@@ -374,7 +374,7 @@ private fun SurvivalApp(commandIntent: Intent?, onCommandHandled: () -> Unit) {
                         }
                     }
                     Text("الحالة: $status", color = Color(0xFF9AC3D8))
-                    Text("الإصدار 0.4.0 Alpha • Bedrock companion", color = Color(0xFF6F91A8), style = MaterialTheme.typography.labelSmall)
+                    Text("الإصدار 0.6.0 Alpha • Bedrock companion", color = Color(0xFF6F91A8), style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
