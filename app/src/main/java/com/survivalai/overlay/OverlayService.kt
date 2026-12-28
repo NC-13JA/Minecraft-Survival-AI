@@ -97,7 +97,16 @@ class OverlayService : Service() {
         actions.addView(makeButton("القرى والمعالم 🧭",0xFF48537A.toInt()){openAssistant("ساعدني في العثور على قرية أو معلم قريب. لا تخترع إحداثيات؛ اطلب Seed وإحداثياتي أو بيانات موثوقة عند الحاجة.")})
         actions.addView(makeButton("الاستعداد للـ Nether 🔥",0xFF80432A.toInt()){openAssistant("أعطني قائمة تجهيز ودخول آمن إلى Nether في Bedrock، وفق مواردي الحالية.")})
         actions.addView(section("أدوات الشاشة"))
-        actions.addView(makeButton("📷 التقاط الشاشة وتحليلها بالذكاء الاصطناعي",0xFF236996.toInt()){requestCapture()})
+        actions.addView(makeButton("📷 بدء الرؤية المستمرة • 10 FPS / 480p",0xFF236996.toInt()){requestCapture()})
+        actions.addView(makeButton("إيقاف الرؤية المستمرة",0xFF66504A.toInt()){
+            runCatching { startService(Intent(this, com.survivalai.capture.ScreenCaptureService::class.java).setAction(com.survivalai.capture.ScreenCaptureService.ACTION_STOP)) }
+        })
+        actions.addView(makeButton("إعداد خدمة التحكم باللعبة",0xFF356C58.toInt()){
+            runCatching { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        })
+        actions.addView(makeButton("اختبار حركة للأمام",0xFF356C58.toInt()){
+            com.survivalai.control.GameControl.swipe(this, 0.18f, 0.78f, 0.18f, 0.60f, 700L)
+        })
         actions.addView(makeButton("إخفاء اللوحة",0xFF414C5B.toInt()){if(!pinned) stopSelf() else toast("ألغِ التثبيت أولاً لإخفاء اللوحة")})
         scroll.addView(actions); root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         return root
