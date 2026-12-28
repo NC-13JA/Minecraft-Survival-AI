@@ -9,12 +9,22 @@ import android.content.Intent
  */
 object GameControl {
     const val ACTION_GESTURE = "com.survivalai.action.GAME_GESTURE"
+    const val ACTION_AGENT_CONTROL = "com.survivalai.action.AGENT_CONTROL"
+    const val ACTION_AGENT_STATUS = "com.survivalai.action.AGENT_STATUS"
+    const val EXTRA_ENABLED = "enabled"
     const val EXTRA_KIND = "kind"
     const val EXTRA_X1 = "x1"
     const val EXTRA_Y1 = "y1"
     const val EXTRA_X2 = "x2"
     const val EXTRA_Y2 = "y2"
     const val EXTRA_DURATION = "duration"
+
+    fun setAutonomous(context: Context, enabled: Boolean) {
+        context.getSharedPreferences("survival_agent", Context.MODE_PRIVATE)
+            .edit().putBoolean("enabled", enabled).apply()
+        context.sendBroadcast(Intent(ACTION_AGENT_CONTROL).setPackage(context.packageName)
+            .putExtra(EXTRA_ENABLED, enabled))
+    }
 
     fun tap(context: Context, x: Float, y: Float) =
         send(context, "tap", x, y, x, y, 90L)
