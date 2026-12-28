@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_description">خدمة تحكم Survival AI لإرسال إيماءات الحركة واللمس إلى اللعبة بعد تفعيلها يدوياً.</string>
+</resources>
